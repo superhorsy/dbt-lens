@@ -567,6 +567,46 @@ class DbtArtifactsTest : BasePlatformTestCase() {
         }
     }
 
+    fun testLineageNavigationResolvesTargetInBackgroundAndOpensDefinition() {
+        setup(
+            manifest(
+                node("orders", raw = "select 1"),
+                node("second", "macro", path = "macros/shared.sql"),
+            ),
+        )
+        val macros =
+            myFixture.addFileToProject(
+                "repo/warehouse/macros/shared.sql",
+                "{% macro first() %}{% endmacro %}\n{% macro second() %}{% endmacro %}",
+            )
+        val orders = myFixture.addFileToProject("repo/warehouse/models/orders.sql", "select 1")
+        myFixture.configureFromExistingVirtualFile(orders.virtualFile)
+        val editors = com.intellij.openapi.fileEditor.FileEditorManager.getInstance(project)
+        val panel = DbtArtifactPanel(project)
+        try {
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching(
+                "Saved output loads",
+                { panel.resourceCount == 1 },
+                10,
+            )
+            panel.navigate("macro.warehouse.second")
+            // Opening the file here would mean the target was resolved on the UI thread.
+            assertFalse(editors.isFileOpen(macros.virtualFile))
+            com.intellij.testFramework.PlatformTestUtil.waitWithEventsDispatching(
+                "Macro definition opens",
+                { editors.selectedFiles.contains(macros.virtualFile) },
+                10,
+            )
+            val expected =
+                PsiTreeUtil.findChildrenOfType(macros, DbtMacro::class.java)
+                    .single { it.name == "second" }
+                    .textOffset
+            assertEquals(expected, editors.selectedTextEditor!!.caretModel.offset)
+        } finally {
+            com.intellij.openapi.util.Disposer.dispose(panel)
+        }
+    }
+
     fun testManifestSizeAndDuplicateSectionLimitsFailWithReadableStatus() {
         val file = setup(manifest(node("orders")))
         val request = service.request(file)!!

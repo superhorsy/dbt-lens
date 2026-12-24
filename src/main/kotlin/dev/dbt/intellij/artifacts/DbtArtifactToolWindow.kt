@@ -506,7 +506,7 @@ class DbtArtifactPanel(private val project: Project) : JPanel(BorderLayout()), D
         }
     }
 
-    private fun navigate(id: String) {
+    internal fun navigate(id: String) {
         val node = snapshot.nodes[id] ?: return
         val active = file ?: return
         background(ProgressIndicatorBase()) {
